@@ -71,8 +71,25 @@ def _resolve_data_path(value) -> Path | None:
     text = str(value or '').strip()
     if not text or text.startswith('待'):
         return None
-    if text.startswith('/opt/data/我的文档/记账'):
-        text = str(LEDGER_ROOT) + text[len('/opt/data/我的文档/记账'):]
+    norm = text.replace('\\', '/')
+    if norm.startswith('/opt/data/我的文档/记账/'):
+        return LEDGER_ROOT / norm[len('/opt/data/我的文档/记账/'):]
+    if norm.startswith('我的文档/记账/'):
+        return LEDGER_ROOT / norm[len('我的文档/记账/'):]
+    if '/记账/' in norm:
+        parts = norm.split('/记账/')
+        first_mapped = None
+        for idx in range(1, len(parts)):
+            suffix = '/记账/'.join(parts[idx:]).lstrip('/')
+            if not suffix:
+                continue
+            cand = LEDGER_ROOT / suffix
+            if first_mapped is None:
+                first_mapped = cand
+            if cand.exists():
+                return cand
+        if first_mapped is not None:
+            return first_mapped
     return Path(text)
 
 
