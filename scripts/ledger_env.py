@@ -115,7 +115,7 @@ def detect_private_data_dir() -> Path:
     return Path.home() / ".feishu-ledger-ops-tmp"
 
 
-def _discover_store_identities(ledger_root: Path) -> tuple[dict[str, str], str]:
+def _discover_store_identities(ledger_root: Path) -> tuple[dict[str, str], str, set[str]]:
     chat_ids: dict[str, str] = {}
     bj_env = os.environ.get("XZY_BJ_CHAT_ID", "").strip()
     zh_env = os.environ.get("XZY_ZH_CHAT_ID", "").strip()
@@ -123,7 +123,13 @@ def _discover_store_identities(ledger_root: Path) -> tuple[dict[str, str], str]:
         chat_ids["北京路店"] = bj_env
     if zh_env:
         chat_ids["中环店"] = zh_env
-    creator_id = os.environ.get("XZY_CREATOR_ID", "").strip()
+    creator_ids: set[str] = set()
+    primary_creator = ""
+    for tok in re.split(r"[\s,;，；]+", os.environ.get("XZY_CREATOR_ID", "").strip()):
+        if tok:
+            if not primary_creator:
+                primary_creator = tok
+            creator_ids.add(tok)
 
     chats_map = _BRIDGE_CONFIG.get("chats")
     if isinstance(chats_map, dict):
@@ -149,19 +155,25 @@ def _discover_store_identities(ledger_root: Path) -> tuple[dict[str, str], str]:
             m_chat = re.search(r'STORE_CHAT_ID\s*=\s*["\'](oc_[^"\']+)["\']', content)
             if m_chat:
                 chat_ids[store] = m_chat.group(1)
-        if not creator_id:
-            m_creator = re.search(r'CREATOR_ID\s*=\s*["\'](ou_[^"\']+)["\']', content)
-            if m_creator:
-                creator_id = m_creator.group(1)
+        for m_c in re.finditer(r'CREATOR_ID\s*=\s*["\'](ou_[^"\']+)["\']', content):
+            if not primary_creator:
+                primary_creator = m_c.group(1)
+            creator_ids.add(m_c.group(1))
+        for m_set in re.finditer(r'CREATOR_IDS\s*=\s*\{([^}]*)\}', content):
+            for oid in re.findall(r'["\'](ou_[^"\']+)["\']', m_set.group(1)):
+                if not primary_creator:
+                    primary_creator = oid
+                creator_ids.add(oid)
 
-    return chat_ids, creator_id
+    return chat_ids, primary_creator, creator_ids
 
 
 SHARED_SCRIPTS_DIR = detect_shared_scripts_dir()
 OCR_PYTHON = detect_ocr_python()
 PRIVATE_DATA_DIR = detect_private_data_dir()
-CHAT_IDS, CREATOR_ID = _discover_store_identities(LEDGER_ROOT)
+CHAT_IDS, CREATOR_ID, CREATOR_IDS = _discover_store_identities(LEDGER_ROOT)
 CHAT_TO_STORE = {v: k for k, v in CHAT_IDS.items()}
+CANONICAL_LEDGER_PREFIX = "/opt/data/我的文档/记账"
 
 
 def store_dir(store: str) -> Path:
@@ -191,6 +203,30 @@ def manifest_path() -> Path:
     if env_val:
         return Path(env_val)
     return LEDGER_ROOT / "提货卡逐卡图片/提货卡逐卡清单.json"
+
+
+def canonical_ledger_path(raw: str | Path | None) -> str:
+    """Convert any local ledger path to canonical /opt/data/我的文档/记账/<rel> for cross-platform storage."""
+    text = str(raw or "").strip()
+    if not text or text.startswith("待"):
+        return text
+    try:
+        p = Path(text).resolve()
+        root = LEDGER_ROOT.resolve()
+        if p.is_relative_to(root):
+            return f"{CANONICAL_LEDGER_PREFIX}/{p.relative_to(root).as_posix()}"
+    except OSError:
+        pass
+    norm = text.replace("\\", "/")
+    if norm.startswith(f"{CANONICAL_LEDGER_PREFIX}/"):
+        return norm
+    if norm.startswith("我的文档/记账/"):
+        return f"{CANONICAL_LEDGER_PREFIX}/{norm[len('我的文档/记账/'):]}"
+    if "/记账/" in norm:
+        suffix = norm.split("/记账/", 1)[1].lstrip("/")
+        if suffix:
+            return f"{CANONICAL_LEDGER_PREFIX}/{suffix}"
+    return text
 
 
 def resolve_media_path(raw: str | Path | None) -> Path | None:

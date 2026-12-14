@@ -768,7 +768,7 @@ def upsert_inbox_posted(
             """INSERT OR REPLACE INTO inbound_attachments
                (source_key, ordinal, attachment_id, file_key, sha256, local_path)
                VALUES (?,?,?,?,?,?)""",
-            (source_key, ordinal, "", im.get("image_key", ""), im.get("sha256", ""), im.get("original_path", "")),
+            (source_key, ordinal, "", im.get("image_key", ""), im.get("sha256", ""), ledger_env.canonical_ledger_path(im.get("original_path", ""))),
         )
     return p_hash
 
@@ -971,7 +971,7 @@ class StoreSession:
                 part += f"；跨店已核销历史命中：{'、'.join(dict.fromkeys(already))}"
             ocr_notes.append(part)
 
-        att_str = "；".join(im["original_path"] for im in images)
+        att_str = "；".join(ledger_env.canonical_ledger_path(im["original_path"]) for im in images)
         locator = att_str if att_str else "无（本条未关联原始图片）"
         raw_content = f"{parsed['text']}\n原始图片：{locator}" if parsed["text"] else f"原始图片：{locator}"
         note_parts = [p for p in [extra_note, "；".join(ocr_notes), "纯证据存证（不新增流水、流转或库存变动）"] if p]
@@ -1114,7 +1114,7 @@ class StoreSession:
                         "face": face,
                         "instrument_type": kind,
                         "quantity": 1,
-                        "original_path": im["original_path"],
+                        "original_path": ledger_env.canonical_ledger_path(im["original_path"]),
                         "sha256": im["sha256"],
                         "evidence_message_id": im["message_id"],
                         "image_key": im.get("image_key", ""),
@@ -1130,7 +1130,7 @@ class StoreSession:
                     "face": face,
                     "instrument_type": decl_kind if decl_model else "待核",
                     "quantity": 1,
-                    "original_path": im["original_path"],
+                    "original_path": ledger_env.canonical_ledger_path(im["original_path"]),
                     "sha256": im["sha256"],
                     "evidence_message_id": im["message_id"],
                     "image_key": im.get("image_key", ""),
@@ -1235,7 +1235,7 @@ class StoreSession:
             else:
                 img_rec_id = next_prefixed_id(ws_chat, "MSG-")
                 linked_img_record_ids.append(img_rec_id)
-                att_str = "；".join(im["original_path"] for im in img_files)
+                att_str = "；".join(ledger_env.canonical_ledger_path(im["original_path"]) for im in img_files)
                 p_hash_img = upsert_inbox_posted(
                     self.inbox_conn,
                     parsed=img_parsed,
@@ -1273,8 +1273,8 @@ class StoreSession:
 
         # Append primary business text / post message
         record_id = next_prefixed_id(ws_chat, "MSG-")
-        all_att_str = "；".join(dict.fromkeys(im["original_path"] for im in all_images if im.get("original_path")))
-        own_att_str = "；".join(dict.fromkeys(im["original_path"] for im in own_images if im.get("original_path")))
+        all_att_str = "；".join(dict.fromkeys(ledger_env.canonical_ledger_path(im["original_path"]) for im in all_images if im.get("original_path")))
+        own_att_str = "；".join(dict.fromkeys(ledger_env.canonical_ledger_path(im["original_path"]) for im in own_images if im.get("original_path")))
         chat_locator = own_att_str if own_att_str else (f"{all_att_str}（关联相邻图片{'/'.join(linked_img_record_ids)}）" if all_att_str else "无（本条未关联原始图片）")
         raw_chat_content = f"{text}\n原始图片：{chat_locator}"
 
